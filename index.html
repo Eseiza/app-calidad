@@ -642,7 +642,7 @@
           <div class="field"><label>Fecha de toma</label><input type="date" id="an-fecha-toma"></div>
           <div class="field" id="an-exposicion-wrap" style="display:none"><label>Tiempo de exposición (min)</label><input type="number" id="an-exposicion" placeholder="Ej: 15" min="0"></div>
           <div class="field full">
-            <label>Sector / equipo</label>
+            <div class="rc-label-row"><label>Sector / equipo</label><button type="button" class="rc-edit-btn" id="btn-edit-sectores" style="display:none">EDITAR LISTA</button></div>
             <select id="an-punto"></select>
           </div>
           <div class="field full" id="an-punto-otro-wrap" style="display:none">
@@ -650,7 +650,7 @@
             <input type="text" id="an-punto-otro" placeholder="Ej: Mesa de enfriado">
           </div>
           <div class="field full">
-            <label>Medio de cultivo</label>
+            <div class="rc-label-row"><label>Medio de cultivo</label><button type="button" class="rc-edit-btn" id="btn-edit-medios" style="display:none">EDITAR LISTA</button></div>
             <select id="an-medio"></select>
           </div>
           <div class="field full" id="an-medio-otro-wrap" style="display:none">
@@ -890,6 +890,20 @@
       <button class="btn-logout" onclick="cerrarModal()" style="font-size:16px;padding:4px 10px">✕</button>
     </div>
     <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<!-- MODAL EDITAR LISTA (categorías / productos de reclamos) -->
+<div id="rc-editor-overlay" class="modal-overlay" style="display:none">
+  <div class="modal modal-registro" style="max-width:440px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="rc-editor-titulo">—</div>
+        <div class="modal-sub" id="rc-editor-sub">Tocá la ✕ para quitar una opción de la lista</div>
+      </div>
+      <button class="btn-logout" id="rc-editor-cerrar" style="font-size:16px;padding:4px 10px">✕</button>
+    </div>
+    <div class="modal-body" id="rc-editor-body"></div>
   </div>
 </div>
 
