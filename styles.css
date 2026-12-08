@@ -634,3 +634,31 @@ input[type="time"]::-webkit-calendar-picker-indicator { opacity: .7; cursor: poi
 /* ══ NAV MÁS LIMPIO ══ */
 .hbadge #main-nombre, .hbadge #vis-nombre { letter-spacing: 0; font-size: 12px; }
 @media (max-width: 600px) { .hbadge #main-nombre, .hbadge #vis-nombre { display: none; } }
+/* ══ RECLAMOS — editor de listas y estadísticas por categoría ══ */
+.rc-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.rc-label-row label { margin-bottom: 0; }
+.rc-edit-btn {
+  background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 20px;
+  padding: 3px 10px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 1px; cursor: pointer; transition: all .2s;
+}
+.rc-edit-btn:hover { border-color: var(--accent); color: var(--accent); }
+.rc-ed-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; margin-bottom: 8px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); font-size: 14px;
+}
+.rc-ed-x {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border);
+  background: transparent; color: var(--accent2); font-size: 14px; cursor: pointer; transition: all .2s;
+}
+.rc-ed-x:hover { background: rgba(232,69,44,.15); border-color: var(--accent2); }
+.rc-wrap { height: 340px; }
+.rc-det-hint { margin-top: 14px; padding: 12px; text-align: center; color: var(--muted); font-family: var(--font-mono); font-size: 11px; letter-spacing: .5px; line-height: 1.6; }
+.rc-det-head { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text); }
+.rc-det-head span:last-child { color: var(--muted); }
+.rc-det-row { margin-bottom: 10px; }
+.rc-det-top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; color: var(--text); }
+.rc-det-top small { color: var(--muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: 1px; margin-left: 4px; }
+.rc-det-n { font-family: var(--font-head); font-size: 20px; letter-spacing: 1px; color: var(--rc-col, var(--accent)); line-height: 1; }
+.rc-det-bar { height: 6px; border-radius: 4px; background: var(--surface2); margin-top: 5px; overflow: hidden; }
+.rc-det-bar i { display: block; height: 100%; border-radius: 4px; background: var(--rc-col, var(--accent)); }
