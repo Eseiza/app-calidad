@@ -2013,6 +2013,13 @@ document.querySelector('#tabs-main .vis-tab[data-tab="tab-analisis"]')?.addEvent
 /* ════════════════════════════════════════════════════════════
    ANÁLISIS — placas ambientales e hisopados
 ════════════════════════════════════════════════════════════ */
+/* opciones que el usuario quitó de los select (se guardan como tipo 'lista_oculta' en calidad-reclamos) */
+function listaOcultaAnalisis(lista) {
+  return new Set((state.reclamos || [])
+    .filter(r => r.tipo === 'lista_oculta' && r.lista === lista)
+    .map(r => (r.nombre || '').trim().toLowerCase()));
+}
+
 function mediosDisponibles() {
   const base = new Map(MEDIOS_BASE.map(m => [m.toLowerCase(), m]));
   const extra = new Map();
@@ -2020,7 +2027,8 @@ function mediosDisponibles() {
     const m = (a.medio || '').trim();
     if (m && !base.has(m.toLowerCase()) && !extra.has(m.toLowerCase())) extra.set(m.toLowerCase(), m);
   });
-  return [...MEDIOS_BASE, ...[...extra.values()].sort((a, b) => a.localeCompare(b, 'es'))];
+  const ocultos = listaOcultaAnalisis('medio');
+  return [...MEDIOS_BASE, ...[...extra.values()].sort((a, b) => a.localeCompare(b, 'es'))].filter(m => !ocultos.has(m.toLowerCase()));
 }
 
 function renderMediosSelect() {
@@ -2040,7 +2048,8 @@ function sectoresDisponibles() {
     const m = (a.punto || '').trim();
     if (m && !base.has(m.toLowerCase()) && !extra.has(m.toLowerCase())) extra.set(m.toLowerCase(), m);
   });
-  return [...SECTORES_BASE, ...[...extra.values()].sort((a, b) => a.localeCompare(b, 'es'))];
+  const ocultos = listaOcultaAnalisis('punto');
+  return [...SECTORES_BASE, ...[...extra.values()].sort((a, b) => a.localeCompare(b, 'es'))].filter(m => !ocultos.has(m.toLowerCase()));
 }
 
 function renderSectoresSelect() {
@@ -2127,6 +2136,7 @@ document.getElementById('btn-guardar-analisis')?.addEventListener('click', async
 
   const btn = document.getElementById('btn-guardar-analisis');
   btn.disabled = true; btn.textContent = 'GUARDANDO...';
+  if (!editAnalisisId) restaurarOcultosAnalisis(d);
   try {
     const ahora = new Date();
     if (editAnalisisId) {
@@ -2178,6 +2188,8 @@ function buildAnalisisCard(a, showCrud) {
 function renderAnalisis() {
   renderMediosSelect();
   renderSectoresSelect();
+  document.querySelectorAll('#tab-analisis .rc-edit-btn').forEach(b => { b.style.display = canCRUD() ? '' : 'none'; });
+  if (document.getElementById('rc-editor-overlay')?.style.display === 'flex') renderEditorAnalisis();
   const list = document.getElementById('analisis-list');
   if (list) {
     const items = itemsAnalisis();
@@ -2344,7 +2356,15 @@ function statsHTML(p) {
     ${wrap('prod', 'Puntaje promedio por producto')}
     ${wrap('dia', 'Evolución del puntaje promedio')}
     ${wrap('horno', 'Temperaturas del horno')}
-    ${wrap('ana', 'Placas ambientales — conformes y no conformes por sector / equipo')}`;
+    ${wrap('ana', 'Placas ambientales — conformes y no conformes por sector / equipo')}
+    <div class="card">
+      <div class="card-title">Reclamos por categoría</div>
+      <div id="${p}-wrap-rcat">
+        <div class="chart-wrap rc-wrap"><canvas id="${p}-cv-rcat"></canvas></div>
+        <div class="empty-msg chart-empty" style="display:none">Sin reclamos para el período elegido.</div>
+      </div>
+      <div id="${p}-rcat-det"></div>
+    </div>`;
 }
 
 function statsProductos(p) {
@@ -2414,6 +2434,7 @@ function renderStats(p) {
   const regs   = state.registros.filter(r => propio(r) && r.fecha && enRango(fechaLocalISO(r.fecha)));
   const scs    = state.scorings.filter(s => propio(s) && s.fecha && enRango(fechaLocalISO(s.fecha)) && (!cat || s.categoria === cat) && (!prod || s.producto === prod));
   const anas   = state.analisis.filter(x => propio(x) && enRango(x.fecha_toma));
+  const recl   = soloReclamos().filter(r => propio(r) && r.fecha && enRango(fechaLocalISO(r.fecha)));
 
   const puntuados = scs.map(s => ({ s, pt: calcularPuntaje(s) })).filter(x => x.pt !== '');
   const ptoProm = r1(promedio(puntuados.map(x => x.pt)));
@@ -2426,6 +2447,7 @@ function renderStats(p) {
     kpi(ptoProm === null ? '—' : ptoProm, 'Puntaje promedio'),
     kpi(regs.length, 'Registros'),
     kpi(anas.length, 'Análisis'),
+    kpi(recl.length, 'Reclamos'),
     kpi(leidos.length ? Math.round(conf / leidos.length * 100) + '%' : '—', 'Análisis conformes'),
   ].join('');
 
@@ -2484,6 +2506,99 @@ function renderStats(p) {
       scales: { y: { beginAtZero: true, ticks: tickY, title: { display: true, text: 'Cantidad de registros', color: STATS_COL.muted } } },
     }),
   }, puntos.length > 0);
+
+  // 5) Reclamos por categoría (rueda) + detalle de productos
+  renderReclamosCategorias(p, recl);
+}
+
+/* ── Rueda de reclamos por categoría ── */
+const RC_PALETA = ['#4caf50', '#378add', '#c8860a', '#e8452c', '#8a5fd8', '#4fc3f7', '#ec5f9e', '#a5d6a7', '#ffb74d', '#90a4ae'];
+const rcatSel = {};     // categoría elegida (en minúscula) por pantalla: st / vst
+const rcatDatos = {};   // categorías calculadas por pantalla
+
+function rcatColor(p, c) { return RC_PALETA[Math.max(0, (rcatDatos[p] || []).indexOf(c)) % RC_PALETA.length]; }
+
+function renderReclamosCategorias(p, recl) {
+  const m = new Map();
+  recl.forEach(r => {
+    const nombre = (r.categoria || '').trim() || 'Sin categoría';
+    const k = nombre.toLowerCase();
+    const o = m.get(k) || { nombre, n: 0, prods: new Map() };
+    o.n++;
+    const pn = (r.producto || '').trim() || 'Sin producto';
+    const pk = (r.marca || '') + '|' + pn.toLowerCase();
+    const po = o.prods.get(pk) || { producto: pn, marca: r.marca || '', n: 0 };
+    po.n++;
+    o.prods.set(pk, po);
+    m.set(k, o);
+  });
+  const cats = [...m.values()].sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, 'es'));
+  rcatDatos[p] = cats;
+  if (!cats.some(c => c.nombre.toLowerCase() === rcatSel[p])) rcatSel[p] = null;
+  const total = cats.reduce((s, c) => s + c.n, 0);
+
+  drawChart(p, 'rcat', {
+    type: 'doughnut',
+    data: {
+      labels: cats.map(c => `${c.nombre} (${c.n})`),
+      datasets: [{
+        data: cats.map(c => c.n),
+        backgroundColor: cats.map((_, i) => RC_PALETA[i % RC_PALETA.length]),
+        borderColor: '#1b2d42', borderWidth: 2,
+        offset: cats.map(c => c.nombre.toLowerCase() === rcatSel[p] ? 14 : 0),
+      }],
+    },
+    options: chartOpts({
+      cutout: '55%',
+      layout: { padding: 14 },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { color: STATS_COL.muted, font: { family: 'DM Mono', size: 11 }, boxWidth: 14 },
+          onClick: (e, item) => rcatSeleccionar(p, item.index),   // tocar la referencia también selecciona
+        },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.raw} reclamo${ctx.raw === 1 ? '' : 's'} · ${Math.round(ctx.raw / total * 100)}%` } },
+      },
+      onClick: (e, els) => { if (els.length) rcatSeleccionar(p, els[0].index); },
+      onHover: (e, els) => { if (e.native?.target) e.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+    }, false),
+  }, cats.length > 0);
+
+  rcatDetalle(p);
+}
+
+function rcatSeleccionar(p, idx) {
+  const c = (rcatDatos[p] || [])[idx];
+  if (!c) return;
+  const k = c.nombre.toLowerCase();
+  rcatSel[p] = rcatSel[p] === k ? null : k;   // tocar de nuevo la misma la deselecciona
+  const ch = statsCharts[p + 'rcat'];
+  if (ch) {
+    ch.data.datasets[0].offset = rcatDatos[p].map(x => x.nombre.toLowerCase() === rcatSel[p] ? 14 : 0);
+    ch.update();
+  }
+  rcatDetalle(p);
+}
+
+function rcatDetalle(p) {
+  const box = document.getElementById(`${p}-rcat-det`);
+  if (!box) return;
+  const cats = rcatDatos[p] || [];
+  if (!cats.length) { box.innerHTML = ''; return; }
+  const c = cats.find(x => x.nombre.toLowerCase() === rcatSel[p]);
+  if (!c) {
+    box.innerHTML = '<div class="rc-det-hint">Tocá una porción de la rueda (o su referencia) para ver qué productos tienen reclamos en esa categoría.</div>';
+    return;
+  }
+  const prods = [...c.prods.values()].sort((a, b) => b.n - a.n || a.producto.localeCompare(b.producto, 'es'));
+  const max = prods[0].n;
+  box.innerHTML = `
+    <div class="rc-det-head"><span>${esc(c.nombre)}</span><span>${c.n} reclamo${c.n === 1 ? '' : 's'}</span></div>`
+    + prods.map(pr => `
+    <div class="rc-det-row" style="--rc-col:${rcatColor(p, c)}">
+      <div class="rc-det-top"><span>${esc(pr.producto)}${pr.marca ? `<small>${esc(pr.marca)}</small>` : ''}</span><span class="rc-det-n">${pr.n}</span></div>
+      <div class="rc-det-bar"><i style="width:${Math.round(pr.n / max * 100)}%"></i></div>
+    </div>`).join('');
 }
 
 function renderStatsVisibles() {
@@ -2514,7 +2629,7 @@ const PRODUCTOS_RECLAMO = {
     'Bollería':     ['Pancho', 'Super', 'Hamburguesa', 'Max'],
   },
 };
-const TIPOS_AUX_RECLAMO = ['categoria', 'producto'];
+const TIPOS_AUX_RECLAMO = ['categoria', 'producto', 'lista_oculta'];
 
 state.reclamos = [];
 state.unsubRec = null;
@@ -2912,6 +3027,67 @@ document.getElementById('btn-reclamos-excel')?.addEventListener('click', () => {
     'Cargado por':    r.usuario || '',
   }));
   descargarHojas({ 'Reclamos': rows }, 'romero-reclamos');
+});
+
+/* ── Editor de listas de Análisis: quitar medios / sectores de los select ── */
+let anEditorModo = '';   // 'medio' | 'punto'
+
+function abrirEditorAnalisis(modo) {
+  if (!canCRUD()) return;
+  anEditorModo = modo;
+  renderEditorAnalisis();
+  document.getElementById('rc-editor-overlay').style.display = 'flex';
+}
+
+function cerrarEditorAnalisis() { document.getElementById('rc-editor-overlay').style.display = 'none'; }
+
+function renderEditorAnalisis() {
+  const esMedio = anEditorModo === 'medio';
+  const lista = esMedio ? mediosDisponibles() : sectoresDisponibles();
+  document.getElementById('rc-editor-titulo').textContent = esMedio ? 'Editar medios de cultivo' : 'Editar sectores / equipos';
+  document.getElementById('rc-editor-body').innerHTML = lista.length
+    ? lista.map(n => `<div class="rc-ed-row"><span>${esc(n)}</span><button type="button" class="rc-ed-x" data-n="${esc(n)}" title="Quitar">✕</button></div>`).join('')
+    : '<div class="empty-msg" style="padding:24px 8px">No quedan opciones en la lista.</div>';
+}
+
+async function quitarDeListaAnalisis(nombre) {
+  try {
+    const ahora = new Date();
+    await addDoc(collection(db, COL_RECLAMOS), {
+      tipo: 'lista_oculta', lista: anEditorModo, nombre, timestamp: ahora.getTime(), fecha: ahora.toISOString(),
+      usuario: state.currentUser, rol: state.role,
+    });
+    showToast('✓ Quitado de la lista');
+  } catch (e) {
+    showToast(msgErrFirestore(e, COL_RECLAMOS), true);
+  }
+}
+
+/* al cargar un análisis nuevo con un nombre que se había quitado, vuelve a aparecer en la lista */
+function restaurarOcultosAnalisis(d) {
+  [['medio', d.medio], ['punto', d.punto]].forEach(([lista, nombre]) => {
+    const lc = (nombre || '').trim().toLowerCase();
+    if (!lc) return;
+    (state.reclamos || [])
+      .filter(r => r.tipo === 'lista_oculta' && r.lista === lista && (r.nombre || '').trim().toLowerCase() === lc)
+      .forEach(r => deleteDoc(doc(db, COL_RECLAMOS, r.firestoreId)).catch(() => {}));
+  });
+}
+
+document.getElementById('btn-edit-medios')?.addEventListener('click', () => abrirEditorAnalisis('medio'));
+document.getElementById('btn-edit-sectores')?.addEventListener('click', () => abrirEditorAnalisis('punto'));
+document.getElementById('rc-editor-cerrar')?.addEventListener('click', cerrarEditorAnalisis);
+document.getElementById('rc-editor-overlay')?.addEventListener('click', e => { if (e.target.id === 'rc-editor-overlay') cerrarEditorAnalisis(); });
+document.getElementById('rc-editor-body')?.addEventListener('click', e => {
+  const b = e.target.closest('.rc-ed-x');
+  if (!b) return;
+  const nombre = b.dataset.n;
+  const overlay = document.getElementById('confirm-overlay');
+  document.getElementById('confirm-msg').textContent =
+    `¿Quitás "${nombre}" de la lista? Los análisis ya cargados con esta opción no se borran.`;
+  overlay.style.display = 'flex';
+  document.getElementById('confirm-si').onclick = () => { overlay.style.display = 'none'; quitarDeListaAnalisis(nombre); };
+  document.getElementById('confirm-no').onclick = () => { overlay.style.display = 'none'; };
 });
 
 renderProductoReclamoSelect();
