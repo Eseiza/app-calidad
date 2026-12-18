@@ -1649,12 +1649,15 @@ window.abrirEditorPrueba = function(firestoreId) {
     meta.textContent = `${state.currentUser} · ${formatFecha(new Date().toISOString())}`;
   }
   overlay.style.display = 'flex';
+  const bf = document.getElementById('btn-foto-informe'); if (bf) bf.style.display = 'block';
   state.snapPrueba = estadoActualPrueba();
   iniciarAutoguardado();
   setTimeout(() => asunto.focus(), 50);
 };
 
 function cerrarEditorPrueba() {
+  ocultarQuitarFoto();
+  const bf = document.getElementById('btn-foto-informe'); if (bf) bf.style.display = 'none';
   const overlay = document.getElementById('prueba-editor-overlay');
   if (overlay) overlay.style.display = 'none';
   state.editandoPruebaId = null;
@@ -1683,6 +1686,128 @@ document.querySelectorAll('#prueba-editor-overlay .hoja-toolbar button[data-cmd]
     }
   });
 });
+
+/* ── Imágenes en el informe ──
+   Las imágenes se achican y comprimen en el navegador y se guardan dentro del propio informe (data URL),
+   así viajan con el texto y las ve también el visualizador. Firestore admite ~1 MB por documento,
+   por eso se controla el tamaño total. */
+const MAX_INFORME_CHARS = 950000;
+let rangoPrueba = null; // posición del cursor en el editor (se pierde al tocar el botón / elegir archivo)
+
+document.addEventListener('selectionchange', () => {
+  const body = document.getElementById('prueba-body');
+  const sel = window.getSelection();
+  if (body && sel && sel.rangeCount && body.contains(sel.anchorNode)) rangoPrueba = sel.getRangeAt(0).cloneRange();
+});
+
+function cargarImagen(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer la imagen')); };
+    img.src = url;
+  });
+}
+
+function comprimirImagen(img, maxDim, calidad) {
+  const esc = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * esc));
+  const h = Math.max(1, Math.round(img.naturalHeight * esc));
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';            // fondo blanco para PNG con transparencia
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return cv.toDataURL('image/jpeg', calidad);
+}
+
+function insertarFotoEnInforme(dataUrl) {
+  const body = document.getElementById('prueba-body');
+  body.focus();
+  const sel = window.getSelection();
+  if (rangoPrueba && body.contains(rangoPrueba.startContainer)) {
+    sel.removeAllRanges(); sel.addRange(rangoPrueba);
+  } else {
+    const r = document.createRange(); r.selectNodeContents(body); r.collapse(false);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+  document.execCommand('insertHTML', false, `<p><img src="${dataUrl}" alt="Imagen del informe"></p><p><br></p>`);
+}
+
+async function agregarFotosInforme(files) {
+  const body = document.getElementById('prueba-body');
+  const btn = document.getElementById('btn-foto-informe');
+  if (!body) return;
+  let agregadas = 0;
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Procesando…'; }
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) continue;
+    try {
+      const img = await cargarImagen(file);
+      const intentos = [[1100, 0.72], [900, 0.62], [700, 0.55]];
+      let dataUrl = null;
+      for (const [dim, cal] of intentos) {
+        const d = comprimirImagen(img, dim, cal);
+        if (body.innerHTML.length + d.length <= MAX_INFORME_CHARS) { dataUrl = d; break; }
+      }
+      if (!dataUrl) { showToast('El informe ya tiene muchas imágenes: no entra otra. Guardá este informe y hacé otro.', true); break; }
+      insertarFotoEnInforme(dataUrl);
+      agregadas++;
+    } catch (e) {
+      showToast('No se pudo cargar una imagen: ' + e.message, true);
+    }
+  }
+  if (btn) { btn.disabled = false; btn.textContent = '📷 Imagen'; }
+  if (agregadas) showToast(agregadas === 1 ? '✓ Imagen agregada' : `✓ ${agregadas} imágenes agregadas`);
+}
+
+document.getElementById('btn-foto-informe')?.addEventListener('click', () => {
+  document.getElementById('input-foto-informe')?.click();
+});
+document.getElementById('input-foto-informe')?.addEventListener('change', e => {
+  const files = [...e.target.files];
+  e.target.value = ''; // permite volver a elegir la misma foto
+  if (files.length) agregarFotosInforme(files);
+});
+
+// Pegar una captura / imagen desde el portapapeles dentro del informe
+document.getElementById('prueba-body')?.addEventListener('paste', e => {
+  const imgs = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+  if (!imgs.length) return;
+  e.preventDefault();
+  agregarFotosInforme(imgs);
+});
+
+// Quitar una foto: al tocarla aparece una ✕ flotante (fuera del contenido, no se guarda en el informe)
+let fotoSeleccionada = null;
+function ocultarQuitarFoto() {
+  document.getElementById('foto-quitar')?.remove();
+  fotoSeleccionada = null;
+}
+document.getElementById('prueba-body')?.addEventListener('click', e => {
+  const img = e.target.closest?.('img');
+  ocultarQuitarFoto();
+  if (!img) return;
+  fotoSeleccionada = img;
+  const r = img.getBoundingClientRect();
+  const b = document.createElement('button');
+  b.id = 'foto-quitar';
+  b.type = 'button';
+  b.textContent = '✕ Quitar imagen';
+  b.style.top = Math.max(8, r.top + 8) + 'px';
+  b.style.left = Math.max(8, r.right - 120) + 'px';
+  b.addEventListener('mousedown', ev => ev.preventDefault());
+  b.addEventListener('click', () => {
+    const p = fotoSeleccionada?.parentElement;
+    fotoSeleccionada?.remove();
+    if (p && p.id !== 'prueba-body' && !p.textContent.trim() && !p.querySelector('img')) p.remove();
+    ocultarQuitarFoto();
+  });
+  document.body.appendChild(b);
+});
+document.addEventListener('scroll', ocultarQuitarFoto, true);
 
 /* ── Cierre seguro + autoguardado del informe ── */
 function estadoActualPrueba() {
@@ -1714,7 +1839,9 @@ function dialogoCierrePrueba(puedeBorrador) {
           </div>
         </div>
       </div>`;
+    const bf = document.getElementById('btn-foto-informe'); if (bf) bf.style.display = 'none'; // que no tape el diálogo
     ov.querySelectorAll('button[data-r]').forEach(b => b.addEventListener('click', () => {
+      if (bf && b.dataset.r !== 'descartar' && b.dataset.r !== 'guardar') bf.style.display = 'block';
       ov.remove();
       resolve(b.dataset.r);
     }));
@@ -1815,6 +1942,7 @@ document.getElementById('btn-guardar-prueba')?.addEventListener('click', async (
   const contenido = bodyEl ? bodyEl.innerHTML.trim() : '';
   if (!asunto) { showToast('Ingresá un asunto', true); return; }
   if (!contenido || contenido === '<br>') { showToast('Escribí algo en el contenido', true); return; }
+  if (contenido.length > 1000000) { showToast('El informe es demasiado pesado (muchas imágenes). Quitá alguna.', true); return; }
 
   const btn = document.getElementById('btn-guardar-prueba');
   btn.disabled = true; btn.textContent = 'GUARDANDO...';
