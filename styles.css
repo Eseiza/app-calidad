@@ -662,3 +662,16 @@ input[type="time"]::-webkit-calendar-picker-indicator { opacity: .7; cursor: poi
 .rc-det-n { font-family: var(--font-head); font-size: 20px; letter-spacing: 1px; color: var(--rc-col, var(--accent)); line-height: 1; }
 .rc-det-bar { height: 6px; border-radius: 4px; background: var(--surface2); margin-top: 5px; overflow: hidden; }
 .rc-det-bar i { display: block; height: 100%; border-radius: 4px; background: var(--rc-col, var(--accent)); }
+/* Imágenes dentro del informe */
+.hoja-body img { display: block; max-width: 100%; height: auto; margin: 10px 0; border-radius: 6px; border: 1px solid #e6e3da; }
+#prueba-body img { cursor: pointer; }
+#foto-quitar { position: fixed; z-index: 10000; background: #c0392b; color: #fff; border: none; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: pointer; }
+/* Botón flotante para agregar imagen: siempre visible mientras se edita el informe */
+#btn-foto-informe {
+  position: fixed; right: 20px; bottom: 20px; z-index: 300;
+  background: var(--amber, #e8a317); color: #1c1c1a; border: none; border-radius: 999px;
+  padding: 14px 20px; font-size: 14px; font-weight: 700; letter-spacing: .5px;
+  box-shadow: 0 6px 18px rgba(0,0,0,.45); cursor: pointer;
+}
+#btn-foto-informe:hover { filter: brightness(1.08); background: var(--amber, #e8a317); }
+#btn-foto-informe:disabled { opacity: .7; cursor: wait; }
